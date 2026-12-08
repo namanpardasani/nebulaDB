@@ -8,6 +8,10 @@ It was built to be *studied*: [docs/LEARN.md](docs/LEARN.md) is a guided reading
 
 ![The Inspector under load: writes, memtable, the core-sample view of the LSM tree, backpressure, activity](inspector/screenshots/after/02-inspector-active-dark.png)
 
+## Download
+
+Ready-to-run programs for Linux, macOS and Windows are on the repository's **Releases** page (no Go needed): download the file for your computer, unpack it, run `./nebuladb -dir ./data`. Or build from source (see "Run it" below). New to databases? Read [docs/USE_IN_YOUR_PROJECT.md](docs/USE_IN_YOUR_PROJECT.md) first.
+
 ## What it is, and what it is not
 
 | It is | It is not |
