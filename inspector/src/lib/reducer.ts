@@ -16,6 +16,8 @@ export interface LogItem { id: number; at: number; event: EngineEvent }
 
 export interface InspectorState {
   conn: ConnState
+  /** true once the stream has been live at least once (distinguishes "never reached the server" from a crash) */
+  everLive: boolean
   downSince?: number
   /** Set when the stream came back after an outage: how long we were away. */
   recoveredAfterMs?: number
@@ -55,7 +57,7 @@ export const YOU_LEN = 4
 
 export function initialState(): InspectorState {
   return {
-    conn: 'connecting', history: [], recentWrites: [], log: [], fresh: {}, merging: [],
+    conn: 'connecting', everLive: false, history: [], recentWrites: [], log: [], fresh: {}, merging: [],
     flushing: false, compacting: false, stalledUntil: 0, nextLogId: 1,
     activity: new Array<number>(ACTIVITY_LEN).fill(0), spike: 0, youWrites: [], crashes: 0,
     totals: { bloomChecked: 0, bloomSkipped: 0, cacheHits: 0, cacheMisses: 0, writes: 0 },
@@ -141,6 +143,7 @@ export function reducer(s: InspectorState, a: Action): InspectorState {
   switch (a.t) {
     case 'conn': {
       if (a.state === s.conn) return s
+      if (a.state === 'live' && !s.everLive) s = { ...s, everLive: true }
       if (a.state === 'down') {
         const first = s.downSince === undefined
         // Flatline: a jolt (the signal dropping) at the right edge, nothing before it.

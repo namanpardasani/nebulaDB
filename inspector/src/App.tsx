@@ -4,6 +4,7 @@ import { CrashOverlay } from './components/CrashOverlay'
 import { Header } from './components/Header'
 import { useCrashFlow } from './components/useCrashFlow'
 import { About } from './pages/About'
+import { Unreachable } from './components/Unreachable'
 import { Inspector } from './pages/Inspector'
 
 function useHashRoute(): string {
@@ -20,12 +21,13 @@ function useHashRoute(): string {
 export function App() {
   const route = useHashRoute()
   const { state, action, noteWrite } = useAdmin()
-  const flow = useCrashFlow(state.conn, action)
+  const flow = useCrashFlow(state.conn, state.everLive, action)
   const phase = flow.view.phase
   return (
     <div className={`app${phase !== 'idle' && phase !== 'online' ? ' dim' : ''}`}>
       <a className="skip" href="#main">Skip to content</a>
       <Header state={state} route={route} recovering={phase === 'recovering'} />
+      {state.conn === 'down' && !state.everLive && <Unreachable />}
       <div id="main">
         {route === '/about' ? <About /> : <Inspector state={state} action={action} crash={flow.start} onWrite={noteWrite} />}
       </div>

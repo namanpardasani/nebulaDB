@@ -30,7 +30,7 @@ async function statsWithRetry(): Promise<EngineMetrics | undefined> {
  * the restarted server reports (/api/stats) plus a canary check: a key the page
  * wrote and saw acknowledged before the kill must be readable afterwards.
  */
-export function useCrashFlow(conn: ConnState, devAction: (a: DevAction) => Promise<{ ok: boolean; message: string }>): CrashFlow {
+export function useCrashFlow(conn: ConnState, everLive: boolean, devAction: (a: DevAction) => Promise<{ ok: boolean; message: string }>): CrashFlow {
   const [view, setView] = useState<CrashView>(IDLE)
   const phase = useRef<Phase>('idle')
   const killed = useRef(false)
@@ -54,6 +54,7 @@ export function useCrashFlow(conn: ConnState, devAction: (a: DevAction) => Promi
 
   useEffect(() => {
     if (conn === 'down') {
+      if (!everLive && phase.current === 'idle') return // never reached the server: not a crash, the page shows a hint instead
       set({ phase: 'lost', steps: [], title: 'signal lost', verified: false,
         sub: killed.current ? 'server received SIGKILL · no shutdown, no flush, no goodbye' : 'the connection to the server dropped' })
       return
@@ -86,7 +87,7 @@ export function useCrashFlow(conn: ConnState, devAction: (a: DevAction) => Promi
       set(IDLE)
     })()
     return () => { cancelled = true }
-  }, [conn, set])
+  }, [conn, everLive, set])
 
   return { view, start }
 }

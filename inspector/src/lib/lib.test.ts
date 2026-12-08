@@ -219,3 +219,15 @@ describe('reducer (design-system state)', () => {
     expect(s.stalledUntil).toBe(0)
   })
 })
+
+describe('first-connection tracking', () => {
+  it('tells "never reached the server" apart from a crash', () => {
+    let s = initialState()
+    s = reducer(s, { t: 'conn', state: 'down', now: 1 })
+    expect(s.everLive).toBe(false)
+    s = reducer(s, { t: 'conn', state: 'live', now: 2 })
+    expect(s.everLive).toBe(true)
+    s = reducer(s, { t: 'conn', state: 'down', now: 3 })
+    expect(s.everLive).toBe(true) // stays true: this outage IS a crash
+  })
+})
