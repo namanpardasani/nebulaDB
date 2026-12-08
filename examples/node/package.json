@@ -1,0 +1,6 @@
+{
+  "name": "nebuladb-node-example",
+  "private": true,
+  "type": "module",
+  "dependencies": { "ioredis": "^5.4.1" }
+}

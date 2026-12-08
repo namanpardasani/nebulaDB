@@ -94,7 +94,7 @@ redis-cli -p 6380 GET user:1
 cd inspector && npm install && npm run dev   # Inspector at http://127.0.0.1:5173
 ```
 
-Docker, release archives, systemd and replication setup: [docs/INSTALL.md](docs/INSTALL.md). Common targets: `make build test race fuzz crash model bench repl release docker` (`make` itself may need installing; every target is a plain `go` or script command).
+New to this? Start with [docs/USE_IN_YOUR_PROJECT.md](docs/USE_IN_YOUR_PROJECT.md) (plain-language guide plus Python, Node and Go examples). Docker, release archives, systemd and replication setup: [docs/INSTALL.md](docs/INSTALL.md). Common targets: `make build test race fuzz crash model bench repl release docker` (`make` itself may need installing; every target is a plain `go` or script command).
 
 ## How it was tested (all numbers from real runs on one machine: i7-1165G7, 8 threads, Linux under WSL2, Go 1.27.3)
 
