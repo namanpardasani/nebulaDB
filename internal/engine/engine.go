@@ -88,3 +88,10 @@ type Engine interface {
 type MultiGetter interface {
 	MGet(keys [][]byte) (values [][]byte, found []bool, err error)
 }
+
+// ReplyError is implemented by errors that choose their own RESP error text
+// (for example "NOTLEADER host:port" in a cluster).
+type ReplyError interface {
+	error
+	RESPError() string
+}

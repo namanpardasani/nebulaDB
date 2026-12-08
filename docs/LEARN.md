@@ -252,7 +252,7 @@ Read these in order; each answers a different question.
    "maybe applied" and "definitely applied" are told apart. A mutation check (re-introducing bug #2)
    makes it fail in iteration 2: a test that cannot fail proves nothing.
 6. **Replication kill tests** (`tests/repl`): same idea across two processes.
-Bugs these found are in NOTES.md ("Bugs found by tests"); reading the six of them is a fast way to
+Bugs these found are in NOTES.md ("Bugs found by tests"); reading the seven of them is a fast way to
 learn where LSM engines go wrong.
 
 ## 17. Replication (optional reading)
@@ -265,6 +265,13 @@ first. With `-repl-min-acks 1` the leader replies OK only after a replica has th
 `SyncEngine`); with 0 it does not wait. **Read:** the package comment in `proto.go`, then the
 guarantees list in NOTES.md, which says exactly what is and is not promised (no consensus, manual
 failover).
+
+**Raft (optional, advanced).** For a cluster that survives losing a node, read `internal/raft/raft.go`
+(the whole algorithm: `Tick`, `Step`, `handleAppend`, `maybeCommit`, with the commit-rule comment) and
+`internal/raft/sim_test.go` (a simulator that injects delay, loss, partitions and crashes and checks the
+safety properties every step). Then `internal/cluster/cluster.go`: `eval` shows how each command becomes
+deterministic puts and deletes, and `commit` shows why the applied-index marker is written in the same atomic
+batch. Bug #7 in NOTES.md is a liveness bug only the simulator found.
 
 ## 18. The Inspector (optional reading)
 

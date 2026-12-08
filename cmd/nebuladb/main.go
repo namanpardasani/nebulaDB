@@ -7,10 +7,12 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/naman/nebuladb/internal/admin"
+	"github.com/naman/nebuladb/internal/cluster"
 	"github.com/naman/nebuladb/internal/config"
 	"github.com/naman/nebuladb/internal/engine"
 	"github.com/naman/nebuladb/internal/logx"
@@ -52,6 +54,11 @@ func run() error {
 	var eng engine.Engine
 	var rawDB *engine.DB // the LSM engine itself (the admin server needs it even when eng is a replication wrapper)
 	var leader *repl.Leader
+	clock := &cluster.Clock{} // replicated clock (used only in Raft mode)
+	var nowFn func() int64
+	if cfg.RaftID > 0 {
+		nowFn = clock.Now
+	}
 	var follower *repl.Follower
 	followCtx, stopFollow := context.WithCancel(context.Background())
 	defer stopFollow()
@@ -83,8 +90,8 @@ func run() error {
 			onCommit = leader.OnCommit
 		}
 		db, info, err := engine.Open(engine.Options{
-			OnCommit: onCommit,
-			FS:       vfs.Default, Dir: cfg.Dir,
+			OnCommit: onCommit, Now: nowFn,
+			FS: vfs.Default, Dir: cfg.Dir,
 			Sync: policy, SyncEvery: cfg.FsyncInterval, GroupCommit: cfg.GroupCommit,
 			MemtableSize: cfg.MemtableSize, MaxImmutables: cfg.MaxImmutables, OnEvent: broker.Publish,
 			BlockSize: cfg.BlockSize, BloomBits: cfg.BloomBitsKey, BlockCacheBytes: cacheBytes, Logger: log,
@@ -112,6 +119,22 @@ func run() error {
 			}()
 			eng = &repl.SyncEngine{Engine: db, L: leader, MinAcks: cfg.ReplMinAcks, Wait: cfg.ReplAckWait}
 			log.Info("replication: serving followers", "addr", rln.Addr().String(), "min_acks", cfg.ReplMinAcks)
+		case cfg.RaftID > 0:
+			ps, err := config.ParseRaftPeers(cfg.RaftPeers)
+			if err != nil {
+				return err
+			}
+			var peers []cluster.Peer
+			for _, p := range ps {
+				peers = append(peers, cluster.Peer{ID: p.ID, RaftAddr: p.RaftAddr, ClientAddr: p.ClientAddr})
+			}
+			cl, err := cluster.Open(cluster.Options{ID: cfg.RaftID, Peers: peers, Dir: filepath.Join(cfg.Dir, "raft"), DB: db, Clock: clock,
+				Log: log, StaleReads: cfg.RaftStaleReads})
+			if err != nil {
+				return fmt.Errorf("starting raft: %w", err)
+			}
+			eng = cluster.NewEngine(cl, db)
+			log.Info("running as a Raft cluster member", "id", cfg.RaftID, "members", len(peers))
 		case cfg.ReplicaOf != "":
 			follower, err = repl.NewFollower(db, cfg.Dir, cfg.ReplicaOf, log)
 			if err != nil {

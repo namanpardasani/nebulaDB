@@ -50,9 +50,17 @@ func startLeader(t *testing.T, dir string, backlog int64, addr string) *leaderNo
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
+	// A restarted leader re-binds its old port; the previous listener is closed asynchronously.
+	var ln net.Listener
+	for i := 0; ; i++ {
+		ln, err = net.Listen("tcp", addr)
+		if err == nil {
+			break
+		}
+		if i > 100 {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Millisecond)
 	}
 	go l.Serve(ln)
 	return &leaderNode{db: db, l: l, addr: ln.Addr().String(), ln: ln}

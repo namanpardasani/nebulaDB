@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -61,15 +62,18 @@ type Config struct {
 	TargetFileSize    int64  // leveled compaction output file size
 	CompactionRate    int64  // compaction write throttle in bytes/s (0 = off)
 
-	LogLevel    string        // debug | info | warn | error
-	LogFormat   string        // text | json
-	DevMode     bool          // enables dev-only admin endpoints (crash button)
-	ReplicaOf   string        // leader's replication address; this node becomes a read-only replica
-	ReplListen  string        // address to serve replication on (leader); empty disables
-	ReplBacklog int64         // bytes of recent batches a leader keeps for catching followers up
-	ReplMinAcks int           // leader: wait for this many replica acks before replying to a write (0 = async)
-	ReplAckWait time.Duration // leader: how long a write waits for those acks before failing
-	Supervise   bool          // run under a supervisor that restarts the server after a crash (implies -dev)
+	LogLevel       string        // debug | info | warn | error
+	LogFormat      string        // text | json
+	DevMode        bool          // enables dev-only admin endpoints (crash button)
+	ReplicaOf      string        // leader's replication address; this node becomes a read-only replica
+	ReplListen     string        // address to serve replication on (leader); empty disables
+	ReplBacklog    int64         // bytes of recent batches a leader keeps for catching followers up
+	ReplMinAcks    int           // leader: wait for this many replica acks before replying to a write (0 = async)
+	ReplAckWait    time.Duration // leader: how long a write waits for those acks before failing
+	RaftID         int           // >0: run as this node id of a Raft cluster
+	RaftPeers      string        // \"1=raftHost:port@clientHost:port,2=...\" (all members, including this node)
+	RaftStaleReads bool          // serve reads on any node without a leader lease (may be stale)
+	Supervise      bool          // run under a supervisor that restarts the server after a crash (implies -dev)
 }
 
 // Default returns the default configuration.
@@ -144,6 +148,9 @@ func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.Int64Var(&c.ReplBacklog, "repl-backlog", c.ReplBacklog, "leader: bytes of recent batches kept to catch followers up without a full resync")
 	fs.IntVar(&c.ReplMinAcks, "repl-min-acks", c.ReplMinAcks, "leader: replicas that must acknowledge a write before the client gets OK (0 = asynchronous)")
 	fs.DurationVar(&c.ReplAckWait, "repl-ack-timeout", c.ReplAckWait, "leader: how long a write waits for -repl-min-acks before returning an error")
+	fs.IntVar(&c.RaftID, "raft-id", c.RaftID, "run as this node id of a Raft cluster (needs -raft-peers); writes need a majority, reads are served by the leader")
+	fs.StringVar(&c.RaftPeers, "raft-peers", c.RaftPeers, "every cluster member as ID=raftAddr@clientAddr, comma separated, e.g. 1=127.0.0.1:7391@127.0.0.1:6381,2=...")
+	fs.BoolVar(&c.RaftStaleReads, "raft-stale-reads", c.RaftStaleReads, "serve reads on any node without a leader lease (faster, may return stale data)")
 	fs.BoolVar(&c.Supervise, "supervise", c.Supervise, "run under a supervisor that restarts the server if it is killed (implies -dev; for the Inspector crash demo)")
 }
 
@@ -192,6 +199,28 @@ func (c *Config) Validate() error {
 	if c.ReplicaOf != "" && c.InMemory {
 		return fmt.Errorf("config: -replicaof needs a persistent engine (not -in-memory)")
 	}
+	if c.RaftID > 0 || c.RaftPeers != "" {
+		if c.RaftID <= 0 || c.RaftPeers == "" {
+			return fmt.Errorf("config: -raft-id and -raft-peers must be given together")
+		}
+		if c.ReplicaOf != "" || c.ReplListen != "" || c.InMemory {
+			return fmt.Errorf("config: Raft cannot be combined with -replicaof, -repl-listen or -in-memory")
+		}
+		peers, err := ParseRaftPeers(c.RaftPeers)
+		if err != nil {
+			return err
+		}
+		ok := false
+		for _, p := range peers {
+			ok = ok || p.ID == c.RaftID
+		}
+		if !ok {
+			return fmt.Errorf("config: -raft-id %d is not listed in -raft-peers", c.RaftID)
+		}
+		if len(peers) < 3 || len(peers)%2 == 0 {
+			return fmt.Errorf("config: a Raft cluster needs an odd number of members, at least 3 (got %d); with 1 or 2 members it cannot tolerate any failure", len(peers))
+		}
+	}
 	if c.MaxConns < 1 {
 		return fmt.Errorf("config: -max-conns must be >= 1")
 	}
@@ -226,4 +255,32 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: -l1-bytes must be >= 1KiB")
 	}
 	return nil
+}
+
+// RaftPeer is one member of a Raft cluster.
+type RaftPeer struct {
+	ID         int
+	RaftAddr   string
+	ClientAddr string
+}
+
+// ParseRaftPeers parses "1=raft:port@client:port,2=...".
+func ParseRaftPeers(spec string) ([]RaftPeer, error) {
+	var out []RaftPeer
+	seen := map[int]bool{}
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		idStr, rest, ok := strings.Cut(part, "=")
+		raftAddr, clientAddr, ok2 := strings.Cut(rest, "@")
+		id, err := strconv.Atoi(idStr)
+		if !ok || !ok2 || err != nil || id <= 0 || raftAddr == "" || clientAddr == "" {
+			return nil, fmt.Errorf("config: bad -raft-peers entry %q (want ID=raftHost:port@clientHost:port)", part)
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("config: duplicate raft id %d", id)
+		}
+		seen[id] = true
+		out = append(out, RaftPeer{ID: id, RaftAddr: raftAddr, ClientAddr: clientAddr})
+	}
+	return out, nil
 }

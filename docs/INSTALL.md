@@ -113,7 +113,25 @@ nebuladb -dir ./replica -addr 127.0.0.1:6381 -admin-addr "" -replicaof 127.0.0.1
 `INFO` shows role, link state, applied sequence and lag. Failover is manual: stop the replica and
 start it again without `-replicaof`. Exact guarantees and limits: `NOTES.md`, section "Replication".
 
-## 7. Backup, verify, upgrade
+## 7. A fault-tolerant cluster (Raft)
+
+Three nodes (or any odd number), each told about all members as `id=raftAddr@clientAddr`:
+
+```sh
+PEERS=1=127.0.0.1:7391@127.0.0.1:6381,2=127.0.0.1:7392@127.0.0.1:6382,3=127.0.0.1:7393@127.0.0.1:6383
+nebuladb -dir ./n1 -addr 127.0.0.1:6381 -admin-addr "" -raft-id 1 -raft-peers $PEERS
+nebuladb -dir ./n2 -addr 127.0.0.1:6382 -admin-addr "" -raft-id 2 -raft-peers $PEERS
+nebuladb -dir ./n3 -addr 127.0.0.1:6383 -admin-addr "" -raft-id 3 -raft-peers $PEERS
+```
+
+Writes and reads are served by whichever node is the leader; the others answer
+`-NOTLEADER 127.0.0.1:638x` (the leader's client address), so a client library needs a
+"retry at the address in the error" step. Kill any one node and the cluster keeps working;
+restart it with the same command and it catches up. Writes need a majority alive. The Raft ports
+have no authentication or encryption: keep them on loopback or a private network. Guarantees and
+limits (no snapshots, fixed membership): `NOTES.md`, section "Raft".
+
+## 8. Backup, verify, upgrade
 
 * **Verify** a data directory (read-only; stop the server first so the files are not changing under it): `nebula verify ./data`.
 * **Backup**: stop the server (or take it from a replica) and copy the directory; the on-disk

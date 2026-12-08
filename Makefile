@@ -1,4 +1,4 @@
-.PHONY: build test race fuzz crash model bench inspector lint vet fmt release docker repl
+.PHONY: build test race fuzz crash model bench inspector lint vet fmt release docker repl raft
 
 GO ?= go
 BIN := bin
@@ -53,3 +53,8 @@ docker:
 # Replication kill tests (spawn real servers; ~90 s).
 repl:
 	$(GO) test ./tests/repl -count=1 -v
+
+# Raft: the simulator (1000 seeds) and the real 3-process cluster kill tests.
+raft:
+	NEBULA_RAFT_SEEDS=1000 $(GO) test ./internal/raft -count=1
+	$(GO) test ./tests/raft -count=1 -v

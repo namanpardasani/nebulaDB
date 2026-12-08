@@ -971,6 +971,13 @@ func (v *view) newMerged() *iterator.Merge {
 	return iterator.NewMerge(children)
 }
 
+// InternalKeyPrefix marks keys the system stores for itself (for example the
+// consensus layer's applied-index marker). SCAN never returns them.
+const InternalKeyPrefix = "\x00\x00nebula/"
+
+// IsInternalKey reports whether key is reserved for the system.
+func IsInternalKey(key []byte) bool { return strings.HasPrefix(string(key), InternalKeyPrefix) }
+
 func (d *DB) Scan(start []byte, limit int) ([][]byte, []byte, error) {
 	v, err := d.view()
 	if err != nil {
@@ -985,7 +992,9 @@ func (d *DB) Scan(start []byte, limit int) ([][]byte, []byte, error) {
 	it.Seek(start)
 	var keys [][]byte
 	for it.Valid() && len(keys) < limit {
-		keys = append(keys, clone(it.Key()))
+		if !IsInternalKey(it.Key()) {
+			keys = append(keys, clone(it.Key()))
+		}
 		it.Next()
 	}
 	if err := it.Err(); err != nil {

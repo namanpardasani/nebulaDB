@@ -52,7 +52,7 @@ export function About() {
         <div><b>3,000</b><span>kill -9 crash iterations, 8 concurrent writers</span></div>
         <div><b>0</b><span>acknowledged writes lost (0 violations)</span></div>
         <div><b>12</b><span>fuzz targets, 0 failures (45 s each)</span></div>
-        <div><b>6</b><span>engine bugs found by the tests, each written up in NOTES.md</span></div>
+        <div><b>7</b><span>engine and consensus bugs found by the tests, each written up in NOTES.md</span></div>
       </div>
 
       <div className="ab-sec">

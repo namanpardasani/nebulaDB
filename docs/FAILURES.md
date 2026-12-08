@@ -247,3 +247,21 @@ Tests: `internal/repl/repl_test.go` (in-process) and `tests/repl/kill_test.go` (
 | Sync ack does not arrive in time | Write applied on the leader but the client gets an error: outcome unknown | `TestSyncAcksMeanDurableOnReplicaBeforeReply` |
 | Follower power loss with `-fsync every` or `never` | Its position file (fsynced) can be ahead of its WAL: use `-fsync always` on followers you may promote | documented limitation |
 | Network partition / two writable leaders | **Not handled** (no consensus, no fencing) | documented limitation |
+
+## 11. Raft cluster failure modes
+
+Tests: `internal/raft/sim_test.go` (deterministic simulator) and `tests/raft/cluster_test.go` (real processes).
+
+| failure | what happens | evidence |
+|---|---|---|
+| Leader `SIGKILL` | Followers time out, PreVote then election; the new leader commits a no-op, then serves. Acknowledged writes were on a majority, so the new leader (whose log must be at least as up to date as a majority's) has them | 0 of 1,341 acknowledged writes lost over 4 kills; counter within [acknowledged, acknowledged + unknown] |
+| Follower `SIGKILL` | Cluster continues; the node restarts, reloads its fsynced log and term/vote, reads its applied marker from the engine, and catches up | restarted nodes in the kill test converge to identical data |
+| Minority partition (leader on the small side) | The old leader cannot commit; CheckQuorum makes it step down; its un-committed entries are overwritten when it rejoins | `TestMinorityPartitionCannotCommit`, chaos seeds |
+| Isolated node rejoins | PreVote prevents its term from growing while isolated, so it cannot depose a healthy leader | `TestPreVoteIsolatedNodeDoesNotInflateTerm` |
+| Majority down | No leader, no acknowledgements; resumes when a majority returns | `TestMinorityCannotAcknowledgeAndClusterRecovers` |
+| Crash between applying a command and recording progress | Impossible by construction: the engine batch holds the command's effect AND the applied marker | cluster `commit()` |
+| Entry proposed, leader dies before commit | Client gets an "outcome unknown" or "leadership changed" error; the entry may or may not have committed | counter test accounts for unknown outcomes |
+| Raft log torn tail | Cut at the first bad record at startup (it was never acknowledged: fsync precedes every dependent message) | `TestFileStorageRoundTripAndTornTail` |
+| fsync or write error in Raft storage | The node halts (never retries a failed fsync) | `Node.fail` |
+| Two clocks disagree | TTLs use a replicated clock (max entry time applied), so all nodes agree; reads on the leader rely on bounded clock RATE drift for the lease | design |
+| Not handled | Log compaction/snapshots, membership change, malicious or corrupted peers (no auth), disk corruption of the Raft log beyond a torn tail | documented limitations |

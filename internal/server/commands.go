@@ -101,6 +101,11 @@ func engErr(w *resp.Writer, err error) {
 		w.Error(errNotInt)
 		return
 	}
+	var re engine.ReplyError
+	if errors.As(err, &re) {
+		w.Error(re.RESPError())
+		return
+	}
 	if errors.Is(err, engine.ErrReadOnly) {
 		w.Error(err.Error()) // Redis' own wording and prefix, so client libraries recognise it
 		return

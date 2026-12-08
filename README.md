@@ -15,7 +15,7 @@ It was built to be *studied*: [docs/LEARN.md](docs/LEARN.md) is a guided reading
 | RESP2 server: strings, TTLs, `SCAN`, `MSET/MGET`, `INCR` family, `INFO` | A full Redis: no lists, hashes, sets, sorted sets, pub/sub, transactions, scripting, clustering |
 | Durable by default (`fsync=always`, group commit): an acknowledged write survives `kill -9` and power loss | Audited for production use. It is a learning and portfolio project |
 | Tested by killing it: 3,000 real `SIGKILL` iterations, a fault-injecting filesystem, fuzzing | A claim to be faster than Redis, Pebble or Badger in general. See the benchmarks for exactly where it wins and loses |
-| Leader/follower replication, read-only replicas, optional synchronous acks | Highly available: failover is manual, there is no consensus (no Raft) |
+| Leader/follower replication (read-only replicas, optional synchronous acks) **and a Raft mode**: a 3+ node cluster that survives losing a minority of nodes without losing an acknowledged write | Elastic: fixed membership, no log compaction/snapshots, writes cost one fsync per node (not benchmarked) |
 | An embedded Go library as well as a server (`pkg/nebuladb`) | Multi-key transactions beyond atomic `MSET` |
 
 ## Architecture
@@ -105,7 +105,8 @@ New to this? Start with [docs/USE_IN_YOUR_PROJECT.md](docs/USE_IN_YOUR_PROJECT.m
 | **Model tests** (`tests/model`) | 8 seeds x 3,000 engine operations and 8 seeds of pipelined RESP batches, compared with a model of Redis semantics, both compaction styles | pass |
 | **Fuzzing** (`scripts/fuzz.sh`) | 12 fuzz targets: RESP, WAL, SSTable, MANIFEST, Bloom, glob, and opening an engine over garbage files; 45 s each | 0 failures |
 | **Replication** (`tests/repl`) | Real leader and follower processes, `SIGKILL` of either | sync mode: 69,513 acknowledged writes over 6 leader kills, 0 missing on the replica and after promoting it |
-| **Bugs found by the tests** | | 6 real engine/tooling bugs, each written up with its cause and regression test in [NOTES.md](NOTES.md#bugs-found-by-tests) |
+| **Raft** (`internal/raft`, `tests/raft`) | Deterministic simulator (partitions, loss, delay, crash/restart; 1,000 seeds pass) plus 3 real processes with `SIGKILL` of the leader | 1,341 acknowledged writes present on all 3 nodes after 4 leader kills; counter exact (see NOTES.md) |
+| **Bugs found by the tests** | | 7 real engine/tooling/consensus bugs, each written up with its cause and regression test in [NOTES.md](NOTES.md#bugs-found-by-tests) |
 
 Honest limits: `SIGKILL` does not drop the OS page cache, so the 3,000-iteration campaign proves *process*-crash consistency; power loss is covered by the fault-injecting filesystem, not by pulling a real plug.
 
@@ -151,7 +152,7 @@ A live view of the engine, driven by the admin server's event stream: incoming w
 
 * Not audited or battle-tested; one developer, one machine's worth of benchmarks, no long soak test.
 * Power-loss behaviour is simulated by a fault-injecting filesystem, not observed on hardware.
-* Replication is manual-failover only, asynchronous by default; there is no consensus and nothing prevents two writable leaders.
+* Leader/follower replication is manual-failover and asynchronous by default (nothing prevents two writable leaders). The Raft mode fixes that but has no log compaction or membership changes and its throughput was not benchmarked.
 * A single flusher and a single compactor thread: sustained large-value writes are bounded by them (see the benchmark analysis).
 * All live SSTables keep a file descriptor open (no descriptor cache yet).
 * `SCAN` cursors map to resume keys through a bounded table (4,096 entries); an evicted cursor returns an error.

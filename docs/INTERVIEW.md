@@ -362,11 +362,21 @@ promotion. In async mode acknowledged writes can be lost when the leader dies. T
 no automatic failover and no fencing, so two writable leaders is possible. A write whose ack times out is
 applied locally but reported as an error, like a lost reply.
 
-**49. (H) Why not Raft?**
-It was optional in the plan, and consensus is only worth shipping with a partition-and-kill test suite
-that proves no acknowledged write is lost; I preferred a smaller, fully tested replication feature with
-precisely documented guarantees over a large, half-verified one. What I would build next: leader
-election with terms, log replication with a persisted commit index, and a Jepsen-style partition test.
+**49. (VH) You added Raft. How does it work here, and how do you know it is right?**
+`internal/raft` is the algorithm as a deterministic state machine (Tick / Step / Propose, no goroutines
+or timers), with PreVote, CheckQuorum, fsync-before-send persistence and a leader lease for reads.
+`internal/cluster` makes the database a *replicated state machine*: each write command is a log entry; after
+commit every node evaluates it against its own engine, in order, using a replicated clock instead of the wall
+clock (so TTL and `SET NX` give identical results everywhere). The computed puts and an applied-index marker
+go into one atomic engine batch, which is what makes "applied" crash-consistent. Evidence: a simulator with
+delay, loss, partitions and crashes checks election safety, state-machine safety and the commit rule every
+step (1,000 seeds pass); mutations (vote without log check, commit with one replica, skip truncation, commit
+old-term entries) each fail it, though the old-term mutation survived 1,500 plain chaos seeds until I added the
+explicit invariant. The simulator also found a real liveness bug (the leader re-sent one batch forever after a
+rejection; bug #7). With real processes: 4 leader `SIGKILL`s under concurrent writers lost none of 1,341
+acknowledged writes and the counter was exactly within [acknowledged, acknowledged + unknown]. Limits: no
+snapshots (log only grows), fixed membership, one fsync per entry per node, read lease assumes bounded clock
+rate drift.
 
 **50. (VH) If you had to scale this beyond one node, what breaks first?**
 Single flusher and single compactor (large-value throughput), all live SSTables holding an open file
@@ -381,8 +391,9 @@ range sharding with a replicated metadata layer.
 
 * Built **NebulaDB**, a Redis-compatible LSM-tree key-value database from scratch in Go: RESP2 server, write-ahead log with CRC32C and group commit, lock-free skip-list memtable, prefix-compressed SSTables with Bloom filters and a sharded LRU block cache, leveled and size-tiered compaction, MANIFEST-based atomic recovery, and leader/follower replication.
 * Proved crash safety by `SIGKILL`ing the real server **3,000 times** under 8 concurrent writers (4,584,446 acknowledged operations, 1,320,440 post-restart key verifications): **0 acknowledged writes lost**, with kills aimed at flushes, compactions and WAL rotations (374 and 829 landed mid-flush and mid-compaction).
-* Built a fault-injecting filesystem (failed `fsync`, torn writes, disk-full, bit flips, simulated power loss) plus 12 fuzz targets; **500 random bit flips produced 0 silently wrong answers**. The tests found 6 real bugs, including an acknowledged-write loss caused by rotating the log inside a group commit, each documented with cause, fix and regression test.
+* Built a fault-injecting filesystem (failed `fsync`, torn writes, disk-full, bit flips, simulated power loss) plus 12 fuzz targets; **500 random bit flips produced 0 silently wrong answers**. The tests found 7 real bugs, including an acknowledged-write loss caused by rotating the log inside a group commit, each documented with cause, fix and regression test.
 * Implemented group commit that raised durable write throughput about **10x** at 32 connections (405 to 3,948 ops/s) and beat Redis (`appendfsync always`) by **4.4x** (41,208 vs 9,410 ops/s) on a read-heavy workload with durable writes; benchmarked honestly against Redis, Pebble and BadgerDB, including where it loses (8.6x slower on 16 KiB values, with the stall counters that explain why).
 * Used CPU profiling to remove a read-before-write from the `SET` path (+56% single-thread write throughput, 94,875 to 147,602 ops/s) and moved block-cache counters off a contended atomic (67.6 to ~51 ns/op).
 * Added synchronous replication whose acknowledgements mean "durable on a replica": **69,513 acknowledged writes verified across 6 leader `SIGKILL`s with 0 missing** after promotion.
+* Implemented the **Raft** consensus algorithm from the paper (election, replication, PreVote, CheckQuorum, leases) and a replicated state machine on top of the database; validated with a deterministic fault simulator (**1,000 randomized seeds**, mutation-checked, which also caught a real liveness bug) and 3 real processes where **4 leader `SIGKILL`s lost 0 of 1,341 acknowledged writes**.
 * Built a live Inspector (React, TypeScript, Vite) that renders flushes, compactions, backpressure and a one-button `kill -9` with recovery steps reported by the restarted server; packaged as a 16.2 MB Docker image with Compose and cross-platform release scripts.
